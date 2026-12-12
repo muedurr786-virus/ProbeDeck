@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMethod(m) {
+      return m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+    }
+
+    function isValidHealthStatus(s, allowPending) {
+      return s in ['healthy', 'degraded', 'down'] || (allowPending && s == 'pending');
+    }
+
+    function isValidAssertions(a) {
+      return a is map
+        && a.keys().hasAll([
+          'expectedStatus',
+          'maxLatencyMs',
+          'bodyContains',
+          'jsonPath',
+          'jsonExpectedValue',
+          'checkSsl'
+        ])
+        && a.keys().hasOnly([
+          'expectedStatus',
+          'maxLatencyMs',
+          'bodyContains',
+          'jsonPath',
+          'jsonExpectedValue',
+          'checkSsl'
+        ])
+        && a.expectedStatus is string && a.expectedStatus.size() <= 40
+        && (a.maxLatencyMs == null || (a.maxLatencyMs is number && a.maxLatencyMs >= 0 && a.maxLatencyMs <= 60000))
+        && a.bodyContains is string && a.bodyContains.size() <= 500
+        && a.jsonPath is string && a.jsonPath.size() <= 200
+        && a.jsonExpectedValue is string && a.jsonExpectedValue.size() <= 200
+        && a.checkSsl is bool;
+    }
+
+    function isValidMonitor(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'group',
+          'url',
+          'method',
+          'headers',
+          'queryParams',
+          'body',
+          'timeoutMs',
+          'followRedirects',
+          'assertions',
+          'lastStatus',
+          'lastHttpCode',
+          'lastLatencyMs',
+          'lastCheckedAt',
+          'totalChecks',
+          'passedChecks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'group',
+          'url',
+          'method',
+          'headers',
+          'queryParams',
+          'body',
+          'timeoutMs',
+          'followRedirects',
+          'assertions',
+          'lastStatus',
+          'lastHttpCode',
+          'lastLatencyMs',
+          'lastCheckedAt',
+          'totalChecks',
+          'passedChecks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.group is string && data.group.size() >= 1 && data.group.size() <= 60
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 2048
+        && isValidMethod(data.method)
+        && data.headers is list && data.headers.size() <= 25 && (data.headers.size() == 0 || data.headers[0] is map)
+        && data.queryParams is list && data.queryParams.size() <= 25 && (data.queryParams.size() == 0 || data.queryParams[0] is map)
+        && data.body is string && data.body.size() <= 32768
+        && data.timeoutMs is int && data.timeoutMs >= 1000 && data.timeoutMs <= 25000
+        && data.followRedirects is bool
+        && isValidAssertions(data.assertions)
+        && isValidHealthStatus(data.lastStatus, true)
+        && (data.lastHttpCode == null || (data.lastHttpCode is int && data.lastHttpCode >= 100 && data.lastHttpCode <= 599))
+        && (data.lastLatencyMs == null || (data.lastLatencyMs is number && data.lastLatencyMs >= 0))
+        && (data.lastCheckedAt == null || (data.lastCheckedAt is string && data.lastCheckedAt.size() <= 64))
+        && data.totalChecks is int && data.totalChecks >= 0
+        && data.passedChecks is int && data.passedChecks >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCheckRun(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'monitorId',
+          'monitorName',
+          'url',
+          'method',
+          'healthStatus',
+          'status',
+          'statusText',
+          'totalMs',
+          'assertionsPassed',
+          'assertionsTotal',
+          'error',
+          'checkedAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'monitorId',
+          'monitorName',
+          'url',
+          'method',
+          'healthStatus',
+          'status',
+          'statusText',
+          'totalMs',
+          'assertionsPassed',
+          'assertionsTotal',
+          'error',
+          'checkedAt',
+          'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.monitorId)
+        && data.monitorName is string && data.monitorName.size() >= 1 && data.monitorName.size() <= 120
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 2048
+        && isValidMethod(data.method)
+        && isValidHealthStatus(data.healthStatus, false)
+        && (data.status == null || (data.status is int && data.status >= 100 && data.status <= 599))
+        && data.statusText is string && data.statusText.size() <= 120
+        && data.totalMs is number && data.totalMs >= 0
+        && data.assertionsPassed is int && data.assertionsPassed >= 0
+        && data.assertionsTotal is int && data.assertionsTotal >= 0
+        && (data.error == null || (data.error is string && data.error.size() <= 1000))
+        && data.checkedAt is string && data.checkedAt.size() >= 1 && data.checkedAt.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    match /monitors/{monitorId} {
+      allow get: if isSignedIn() && isValidId(monitorId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(monitorId)
+        && isValidMonitor(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(monitorId)
+        && isValidMonitor(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'group',
+            'url',
+            'method',
+            'headers',
+            'queryParams',
+            'body',
+            'timeoutMs',
+            'followRedirects',
+            'assertions',
+            'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastStatus',
+            'lastHttpCode',
+            'lastLatencyMs',
+            'lastCheckedAt',
+            'totalChecks',
+            'passedChecks',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isSignedIn() && isValidId(monitorId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /checkRuns/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(runId)
+        && isValidCheckRun(incoming())
+        && incoming().createdAt == request.time
+        && (
+          incoming().monitorId == 'quick-check'
+          || (
+            exists(/databases/$(database)/documents/monitors/$(incoming().monitorId))
+            && get(/databases/$(database)/documents/monitors/$(incoming().monitorId)).data.ownerId == request.auth.uid
+          )
+        );
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(runId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
